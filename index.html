@@ -1,0 +1,1629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Photo_Framer_App_v2.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- EXIF読み取りライブラリ (exifr) -->
+    <script src="https://cdn.jsdelivr.net/npm/exifr/dist/full.umd.js"></script>
+    <!-- Google Fonts: Noto Sans JP / Noto Serif JP / Inter / Montserrat -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Montserrat:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        /* UI全体とCanvas用にフォントを強制的に適用してロードを促す */
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+        }
+
+        /* フォーム入力・セレクト要素の共通スタイル（RF-1） */
+        .form-control {
+            width: 100%;
+            padding: 0.5rem 0.75rem;
+            background-color: #f9fafb;
+            border: 1px solid #d1d5db;
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            line-height: 1.25rem;
+            transition-property: box-shadow;
+            transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+            transition-duration: 150ms;
+        }
+        .form-control:focus {
+            outline: 2px solid transparent;
+            outline-offset: 2px;
+            border-color: transparent;
+            box-shadow: 0 0 0 2px #6366f1;
+        }
+
+        /* スクロールバーのカスタムスタイル */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-white border-b border-gray-200 py-4 px-4 md:px-6 shadow-sm z-10 flex-shrink-0">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0">
+            <!-- タイトル＆バージョン (クリック可能) -->
+            <h1 id="aboutBtn" class="text-xl font-bold flex items-center gap-2 cursor-pointer hover:opacity-75 transition-opacity" title="開発情報と更新履歴を表示">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                PhotoFramer <span class="text-xs bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-medium">v2.0</span>
+            </h1>
+
+            <!-- 問い合わせリンク -->
+            <div class="text-sm font-medium text-gray-600">
+                ご意見・不具合報告などは<a href="https://forms.gle/wnkw9srax26n4Q7s7" target="_blank" rel="noopener noreferrer" class="text-indigo-600 hover:text-indigo-800 underline decoration-indigo-300 underline-offset-2 ml-1">こちら</a>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <!-- モバイル/縦画面では flex-col (プレビュー領域が画面上部追従、操作パネルが下部) -->
+    <!-- PC/横画面では flex-row (操作パネルが左側、プレビュー領域が右側) -->
+    <main class="flex-grow flex flex-col md:flex-row md:overflow-hidden md:h-[calc(100vh-73px)]">
+
+        <!-- プレビュー表示領域（キャンバス）：スマホ縦画面では上部固定(sticky top-0, order-1)、デスクトップでは右側(md:order-2) -->
+        <section id="previewSection" class="w-full md:flex-grow h-[38vh] sm:h-[45vh] md:h-full p-4 md:p-8 flex flex-col items-center justify-center bg-gray-100 sticky top-0 z-20 md:static md:z-auto shrink-0 md:shrink border-b md:border-b-0 md:border-l border-gray-200 shadow-sm md:shadow-none transition-colors order-1 md:order-2">
+            <div id="canvasContainer" class="w-full h-full flex items-center justify-center relative">
+                <!-- 画像アップロード前のプレースホルダー -->
+                <div id="placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-gray-400 z-0 pointer-events-none p-4 text-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 md:h-16 md:w-16 mb-3 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <p class="text-base md:text-lg font-medium">画像がアップロードされていません</p>
+                    <p class="text-xs md:text-sm">プレビューを表示するには写真をアップロードしてください</p>
+                </div>
+
+                <!-- 画像とフレームを描画するキャンバス -->
+                <canvas id="previewCanvas" class="max-w-full max-h-full object-contain shadow-2xl z-10 transition-opacity duration-300 opacity-0 hidden"></canvas>
+            </div>
+        </section>
+
+        <!-- サイドバー（操作パネル）：スマホ縦画面では下部(order-2)、デスクトップでは左側(md:order-1) -->
+        <aside class="w-full md:w-80 lg:w-96 bg-white border-r border-gray-200 flex flex-col md:overflow-y-auto z-10 shadow-[4px_0_24px_rgba(0,0,0,0.02)] shrink-0 order-2 md:order-1">
+            <div class="p-6 space-y-6">
+
+                <!-- 1. 画像アップロード領域 -->
+                <div class="space-y-2">
+                    <h2 class="block text-sm font-semibold text-gray-700">1. 写真をアップロード</h2>
+                    <div class="flex items-center justify-center w-full">
+                        <label id="dropZone" for="imageUpload" class="flex flex-col items-center justify-center w-full h-32 border-2 border-gray-300 border-dashed rounded-xl cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors group">
+                            <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                                <svg class="w-8 h-8 mb-3 text-gray-400 group-hover:text-indigo-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                                <p class="mb-2 text-sm text-gray-500"><span class="font-semibold">クリックして選択</span> またはドラッグ＆ドロップ</p>
+                                <p class="text-xs text-gray-400">PNG, JPG</p>
+                            </div>
+                            <input id="imageUpload" type="file" class="hidden" accept="image/jpeg, image/png" />
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 2. カメラ情報フォーム -->
+                <div class="space-y-4">
+                    <h2 class="block text-sm font-semibold text-gray-700 border-b pb-2">2. カメラ情報</h2>
+
+                    <div class="space-y-3">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="cameraMake" class="block text-xs font-medium text-gray-600 mb-1">メーカー</label>
+                                <input type="text" id="cameraMake" placeholder="例: Canon" class="form-control" value="">
+                            </div>
+                            <div>
+                                <label for="cameraModel" class="block text-xs font-medium text-gray-600 mb-1">機種</label>
+                                <input type="text" id="cameraModel" placeholder="例: EOS 6D" class="form-control" value="">
+                            </div>
+                        </div>
+                        <div>
+                            <label for="lens" class="block text-xs font-medium text-gray-600 mb-1">レンズ</label>
+                            <input type="text" id="lens" placeholder="例: EF24-105mm F4L IS USM" class="form-control" value="">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="focalLength" class="block text-xs font-medium text-gray-600 mb-1">焦点距離</label>
+                                <input type="text" id="focalLength" placeholder="例: 24mm" class="form-control" value="">
+                            </div>
+                            <div>
+                                <label for="aperture" class="block text-xs font-medium text-gray-600 mb-1">F値</label>
+                                <input type="text" id="aperture" placeholder="例: f/8.0" class="form-control" value="">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="focalLengthMode" class="block text-xs font-medium text-gray-600 mb-1">焦点距離の表記</label>
+                            <select id="focalLengthMode" class="form-control">
+                                <option value="auto" selected>自動 (標準)</option>
+                                <option value="35mm">35mm換算優先</option>
+                                <option value="actual">実焦点距離</option>
+                                <option value="both">併記 (実焦点距離 / 35mm換算)</option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="shutter" class="block text-xs font-medium text-gray-600 mb-1">シャッタースピード</label>
+                                <input type="text" id="shutter" placeholder="例: 1/200s" class="form-control" value="">
+                            </div>
+                            <div>
+                                <label for="iso" class="block text-xs font-medium text-gray-600 mb-1">ISO感度</label>
+                                <input type="text" id="iso" placeholder="例: 100" class="form-control" value="">
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label for="memo" class="block text-xs font-medium text-gray-600">備考情報 (自由入力)</label>
+                                <button type="button" id="insertDateBtn" class="text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2 py-0.5 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed" disabled>撮影日時を挿入</button>
+                            </div>
+                            <input type="text" id="memo" placeholder="例: 撮影場所、日付、フィルムレシピなど" class="form-control" value="">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. フレーム設定フォーム -->
+                <div class="space-y-4">
+                     <h2 class="block text-sm font-semibold text-gray-700 border-b pb-2">3. フレーム設定</h2>
+                     <div class="grid grid-cols-2 gap-3">
+                         <div>
+                            <label for="frameColor" class="block text-xs font-medium text-gray-600 mb-1">背景色</label>
+                            <input type="color" id="frameColor" value="#ffffff" class="w-full h-8 rounded cursor-pointer border border-gray-300">
+                         </div>
+                         <div>
+                            <label for="textColor" class="block text-xs font-medium text-gray-600 mb-1">文字色</label>
+                            <input type="color" id="textColor" value="#111827" class="w-full h-8 rounded cursor-pointer border border-gray-300">
+                         </div>
+                     </div>
+                     <div class="grid grid-cols-3 gap-2">
+                         <button type="button" id="presetWhiteBtn" class="px-2 py-1.5 text-xs font-medium bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg transition-colors flex items-center justify-center gap-1.5" title="白背景・黒文字を設定">
+                             <span class="w-3 h-3 rounded-full bg-white border border-gray-400 inline-block"></span>
+                             白枠
+                         </button>
+                         <button type="button" id="presetBlackBtn" class="px-2 py-1.5 text-xs font-medium bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg transition-colors flex items-center justify-center gap-1.5" title="黒背景・白文字を設定">
+                             <span class="w-3 h-3 rounded-full bg-gray-900 border border-gray-700 inline-block"></span>
+                             黒枠
+                         </button>
+                         <button type="button" id="swapColorsBtn" class="px-2 py-1.5 text-xs font-medium bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-300 rounded-lg transition-colors flex items-center justify-center gap-1" title="背景色と文字色を入れ替え">
+                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                             </svg>
+                             色反転
+                         </button>
+                     </div>
+                     <div class="grid grid-cols-2 gap-3">
+                         <div>
+                            <label for="frameWidth" class="block text-xs font-medium text-gray-600 mb-1">余白サイズ</label>
+                            <select id="frameWidth" class="form-control">
+                                <option value="thin">細め</option>
+                                <option value="normal" selected>標準</option>
+                                <option value="wide">太め</option>
+                            </select>
+                         </div>
+                         <div>
+                            <label for="aspectRatio" class="block text-xs font-medium text-gray-600 mb-1">アスペクト比</label>
+                            <select id="aspectRatio" class="form-control">
+                                <option value="original" selected>オリジナル</option>
+                                <option value="1:1">1:1 (正方形)</option>
+                                <option value="4:5">4:5 (SNS縦長)</option>
+                                <option value="9:16">9:16 (ストーリー)</option>
+                            </select>
+                         </div>
+                     </div>
+                     <div>
+                        <label for="fontFamily" class="block text-xs font-medium text-gray-600 mb-1">フォント</label>
+                        <select id="fontFamily" class="form-control">
+                            <option value="noto-sans" selected>Noto Sans JP (ゴシック)</option>
+                            <option value="noto-serif">Noto Serif JP (明朝)</option>
+                            <option value="inter">Inter (モダン英字)</option>
+                            <option value="montserrat">Montserrat (スタイリッシュ英字)</option>
+                        </select>
+                     </div>
+                </div>
+
+            </div>
+
+            <!-- ダウンロードボタン (フッター固定) -->
+            <div class="p-6 bg-gray-50 border-t border-gray-200 mt-auto sticky bottom-0">
+                <button id="downloadBtn" class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    画像をダウンロード
+                </button>
+            </div>
+        </aside>
+
+    </main>
+
+    <!-- メッセージボックス（alertダイアログの代替） -->
+    <div id="messageBox" role="dialog" aria-modal="true" aria-labelledby="messageTitle" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-xl shadow-2xl p-6 max-w-sm w-full mx-4 transform scale-95 transition-transform duration-300" id="messageBoxContent">
+            <h3 class="text-lg font-bold text-gray-900 mb-2" id="messageTitle">お知らせ</h3>
+            <p class="text-gray-600 mb-6" id="messageText">メッセージがここに表示されます。</p>
+            <div class="flex justify-end">
+                <button id="closeMessageBtn" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg font-medium transition-colors">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 開発情報・更新履歴モーダル -->
+    <div id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 opacity-0 transition-opacity duration-300 p-4">
+        <div class="bg-white rounded-xl shadow-2xl p-6 max-w-2xl w-full max-h-[90vh] flex flex-col transform scale-95 transition-transform duration-300" id="aboutModalContent">
+
+            <!-- モーダルヘッダー -->
+            <div class="flex justify-between items-center mb-4 flex-shrink-0">
+                <h3 id="aboutModalTitle" class="text-xl font-bold text-gray-900 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    開発情報・更新履歴
+                </h3>
+                <button id="closeAboutBtn" aria-label="閉じる" class="text-gray-400 hover:text-gray-700 transition-colors p-1 rounded-full hover:bg-gray-100">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- モーダルコンテンツ (スクロール領域) -->
+            <div class="overflow-y-auto pr-2 space-y-6">
+                <!-- 開発情報セクション -->
+                <section class="bg-gray-50 p-4 rounded-lg border border-gray-200">
+                    <h4 class="font-bold text-gray-800 text-lg mb-1">PhotoFramer</h4>
+                    <p class="text-sm text-gray-600">開発者: Hakutaka With Google Gemini</p>
+                </section>
+
+                <!-- 更新履歴セクション -->
+                <section>
+                    <h4 class="font-bold text-gray-800 text-lg mb-3 border-b pb-2">更新履歴</h4>
+                    <div class="space-y-5 text-sm text-gray-700">
+
+                        <div>
+                            <h5 class="font-bold text-indigo-700 bg-indigo-50 px-2 py-1 rounded inline-block">v2.0 (現在)</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>v1.3〜v1.8 にかけた各種機能拡張・大規模リファクタリングおよびコード再分析の完了を受け、安定メジャー版としてバージョンを v2.0 に更新（コード実装の変更なし）。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.8</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>内部スクリプト構造の全面リファクタリング（スコープ保護・責務分割・定数一元化）による保守性・安定性の向上。</li>
+                                <li>モーダル操作の改善（<code>Escape</code> キーおよびお知らせ画面の背景クリックでのクローズ対応、フォーカス管理、アクセシビリティ属性の補強）。</li>
+                                <li>画像ダウンロード時の非同期エラーハンドリングを強化し、保存失敗時も確実にエラー通知されるよう改善。</li>
+                                <li>HTML 見出しタグの適正化とフォーム共通スタイルの整理。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.7.1</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>焦点距離の併記フォーマットを <code>○○mm(35mm換算:○○mm)</code> の表記に統一。</li>
+                                <li>実焦点距離と35mm換算の両方が取得できた場合、7mmを境界値として7mm未満は35mm換算、7mm以上は実焦点距離を自動で適用する「自動 (標準)」モードをデフォルトに設定。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.7</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Exifの焦点距離表示モード切り替え機能（35mm換算優先 / 実焦点距離 / 併記）を追加。</li>
+                                <li>Exifから取得した撮影日時を備考欄へワンクリックで挿入できるボタンを追加。</li>
+                                <li>フレーム設定に「白枠」「黒枠」のカラープリセットボタン、および背景色と文字色を一発で入れ替える「色反転」ボタンを追加。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.6</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>フレーム設定に「余白サイズ（細め / 標準 / 太め）」およびSNS投稿向けの外枠「アスペクト比固定（オリジナル / 1:1 / 4:5 / 9:16）」の選択機能を追加。</li>
+                                <li>フレーム内テキストのフォント切り替え機能（Noto Sans JP / Noto Serif JP / Inter / Montserrat）を追加。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.5</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>スマートフォン縦画面表示時、下部のフォームをスクロールして操作しても画像プレビューが画面上部に追従（固定表示）されるよう改善。</li>
+                                <li>プレビュー表示領域へのドラッグ＆ドロップでも写真をアップロードできるよう操作性を向上。</li>
+                                <li>高画素画像でのテキスト入力・色変更時の再描画負荷を軽減し、画像保存処理を省メモリ・高速なBlob方式へ改善。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.4</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Exifのメーカー名に含まれる法人格表記（<code>CORPORATION</code>、<code>IMAGING CORP.</code> 等）を自動整理し、機種名との重複をより確実に除去するよう改善。</li>
+                                <li>スローシャッター撮影時（0.3秒〜0.9秒など）に不自然な分数へ丸められてしまう問題を修正し、カメラ本来の小数秒表記（<code>0.4s</code> 等）に対応するよう改善。</li>
+                                <li>2枚目以降の画像アップロード時に「前の画像＋新しいExif」が一瞬表示される描画競合（フラッシュ現象）を解消。</li>
+                                <li>同じ画像ファイルを連続して再選択した際にも再読み込みが行われるよう修正。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.3</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>縦構図（ポートレート）写真や長いレンズ名・カメラ名を入力した際に、左右のテキストが重ならないよう文字幅を自動計測してフォントサイズを最適化する処理を追加。</li>
+                                <li>カメラ名のみ（レンズ名なし）を入力した際に、文字の縦位置が中央から上へズレてしまう問題を修正。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.2</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>スマートフォン・縦画面環境に正式対応。</li>
+                                <li>縦画面表示の際、画像プレビューを画面上部に配置し、その下に写真アップロード、カメラ情報、フレーム設定が順に並ぶレスポンシブレイアウトを実装。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.1.2</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Canvas描画時に「Noto Sans JP」フォントが適用されない（ブラウザの標準フォントになってしまう）問題に対する根本的な修正。</li>
+                                <li>JavaScriptでフォントのロード完了を明示的に待機・確認してから初回描画を行うように処理の順序を改善。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.1.1</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>フレーム内の文字（Canvas描画）において、初回描画時などに「Noto Sans JP」フォントのロードが間に合わず標準フォントになってしまうブラウザの仕様を対策。</li>
+                                <li>UI全体にも同フォントを明示的に適用することで、描画前に確実にフォントをロード・固定させるよう修正。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.1</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>ユーザーからのフィードバックを反映し、カメラ情報の入力欄を「メーカー」と「機種」に分割して入力・編集できるように変更。</li>
+                                <li>Exifデータからメーカーと機種を取得する際、機種名にメーカー名が含まれている場合（例: Make: SONY, Model: SONY ILCE-7M3）は重複を自動的に整理してフォームに反映する処理を追加。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v1.0</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>各種機能の安定動作と不具合の解消を確認し、正式リリース版としてバージョンをv1.0に更新。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.9.3</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>左上のアプリ名称を「PhotoFramer」に更新。</li>
+                                <li>アプリ名・バージョン記載部分をクリックすることで、開発情報と更新履歴を閲覧できる機能を追加。</li>
+                                <li>ヘッダー右上に、ご意見・不具合報告用のGoogleフォームへのリンクを追加。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.9.2</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Exifから読み取ったF値が「10未満かつ小数点以下がない（整数）」場合（例: f/8）に、`.0` を補完して `f/8.0` のように統一感のある表記にする処理を追加。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.9.1 / v0.9</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>備考欄（自由入力）のフォントサイズをやや拡大（0.75倍）し、ウェイトを少し太く（500）変更。</li>
+                                <li>同時に透明度を調整（0.65）し、他の情報より目立ちすぎない絶妙なバランスに最適化。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.8.1 / v0.8</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>処理ブロックの分割と詳細な日本語コメントの追加によるコード全体の可読性向上（リファクタリング）。</li>
+                                <li>Exif自動読み取りライブラリとフォントが読み込まれなくなる不具合を修正。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.7.1 / v0.7</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>フレーム内のフォントをGoogle Fonts「Noto Sans JP」に固定。</li>
+                                <li>使用レンズ情報のフォントウェイトとサイズを、右側の撮影設定のフォント指定と完全に統一。</li>
+                                <li>HTMLファイルの命名規則とバージョン管理を開始。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.6</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>トリミングされた画像の端が伸びる（スミア）問題の根本解決策として、より正確なピクセル展開が可能な `createImageBitmap` APIの優先使用を実装。</li>
+                                <li>サブピクセルレンダリングによる滲み防止のため、座標計算を整数化。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.5</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Exif情報の読み取りライブラリを `exif-js` から、よりモダンでMakerNote解析に強い `exifr` に変更。</li>
+                                <li>読み取り処理を非同期（async/await）化し、解析精度とパフォーマンスを向上。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.4</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>Canon製カメラなどでのレンズ情報読み取り漏れ対策として、全タグから「Lens」関連キーを検索して補完する処理を追加。</li>
+                                <li>2枚目以降の画像アップロード時、古い情報が残らないようフォームをリセットする機能を追加。</li>
+                                <li>保存時のファイル名を `[元のファイル名]-Framed.jpg` に変更。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.3</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>フレームのベゼル幅を従来の半分（画像長辺の2%）に縮小。</li>
+                                <li>自由にテキストを入力できる「備考情報」欄を追加。入力時のみ自動で下部余白を拡張。</li>
+                                <li>スマホ等の画像向けに「35mm換算焦点距離」を優先して取得・表示するよう修正。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.2</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>ファイルの「ドラッグ＆ドロップ」によるアップロード機能を追加。</li>
+                                <li>アップロード時のExif情報自動読み取り機能を実装。</li>
+                                <li>UIテキストとコード内コメントの完全日本語化。</li>
+                            </ul>
+                        </div>
+
+                        <div>
+                            <h5 class="font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded inline-block">v0.1</h5>
+                            <ul class="list-disc pl-5 mt-2 space-y-1">
+                                <li>画像にフレーム（余白）を追加し、下部にカメラ情報を書き込める基本UIを構築。初期リリース。</li>
+                            </ul>
+                        </div>
+
+                    </div>
+                </section>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        (() => {
+            'use strict';
+
+            // ==========================================
+            // 1. 定数・プリセット定義（Constants / Presets）
+            // ==========================================
+            const FOCAL_LENGTH_AUTO_THRESHOLD_MM = 7;
+
+            const FRAME_WIDTH_RATIOS = {
+                thin: 0.01,
+                normal: 0.02,
+                wide: 0.04
+            };
+
+            const ASPECT_RATIO_VALUES = {
+                original: null,
+                '1:1': 1,
+                '4:5': 4 / 5,
+                '9:16': 9 / 16
+            };
+
+            const FONT_PRESETS = {
+                'noto-sans': {
+                    primaryFamily: 'Noto Sans JP',
+                    canvasFamily: "'Noto Sans JP', sans-serif",
+                    needsJapaneseSample: true
+                },
+                'noto-serif': {
+                    primaryFamily: 'Noto Serif JP',
+                    canvasFamily: "'Noto Serif JP', serif",
+                    needsJapaneseSample: true
+                },
+                inter: {
+                    primaryFamily: 'Inter',
+                    canvasFamily: "'Inter', 'Noto Sans JP', sans-serif",
+                    needsJapaneseSample: false
+                },
+                montserrat: {
+                    primaryFamily: 'Montserrat',
+                    canvasFamily: "'Montserrat', 'Noto Sans JP', sans-serif",
+                    needsJapaneseSample: false
+                }
+            };
+
+            const FONT_WEIGHTS = ['400', '500', '700'];
+            const JAPANESE_FONT_SAMPLE_TEXT = 'あア漢01Aa';
+
+            const COLOR_PRESETS = {
+                white: { frame: '#ffffff', text: '#111827' },
+                black: { frame: '#111827', text: '#f9fafb' }
+            };
+
+            const EXIF_RESET_FORM_KEYS = [
+                'cameraMake',
+                'cameraModel',
+                'lens',
+                'focalLength',
+                'aperture',
+                'shutter',
+                'iso'
+            ];
+
+            const TEXT_INPUT_REDRAW_KEYS = [
+                'cameraMake',
+                'cameraModel',
+                'lens',
+                'focalLength',
+                'aperture',
+                'shutter',
+                'iso',
+                'memo'
+            ];
+
+            const COLOR_INPUT_REDRAW_KEYS = ['frameColor', 'textColor'];
+            const SELECT_REDRAW_KEYS = ['frameWidth', 'aspectRatio', 'fontFamily'];
+
+            const CORPORATE_SUFFIX_REGEX = /\b(IMAGING\s+COMPANY,?\s*LTD\.?|IMAGING\s+CORP(ORATION)?\.?|OPTICAL\s+CO\.?,?\s*LTD\.?|COMPUTER\s+CO\.?,?\s*LTD\.?|ELECTRIC\s+(INDUSTRIAL\s+)?CO\.?,?\s*LTD\.?|CAMERA\s+AG|CORPORATION|CORP\.?|CO\.?,?\s*LTD\.?|INC\.?|LIMITED|LTD\.?|GMBH|AG|KK)\b.*$/i;
+
+            const LAYOUT_CONFIG = {
+                baseTextBandRatio: 0.08,
+                memoExpansionRatio: 0.04,
+                textMarginBorderMultiplier: 1.5,
+                textMarginCanvasRatio: 0.03
+            };
+
+            const TEXT_RENDER_CONFIG = {
+                baseFontBandRatio: 0.22,
+                subFontRatio: 0.85,
+                minCenterGapRatio: 1.5,
+                twoLineOffsetRatio: 0.6,
+                twoLineSpacingRatio: 1.2,
+                memoFontRatio: 0.75,
+                memoAlpha: 0.65,
+                memoYRatio: 0.75,
+                settingsSeparator: '  •  '
+            };
+
+            const EXPORT_CONFIG = {
+                mimeType: 'image/jpeg',
+                jpegQuality: 0.95,
+                revokeUrlDelayMs: 10000,
+                filenameSuffix: '-Framed.jpg',
+                defaultBaseName: 'photo'
+            };
+
+            const UI_TIMING_CONFIG = {
+                previewFadeInDelayMs: 50,
+                modalCloseFallbackMs: 350
+            };
+
+            // ==========================================
+            // 2. アプリケーション状態（State）
+            // ==========================================
+            const appState = {
+                loadedImageObject: null,
+                sourceImageFileName: EXPORT_CONFIG.defaultBaseName,
+                latestUploadRequestId: 0,
+                redrawAnimationFrameId: null,
+                loadedFontKeys: new Set(),
+                extractedExifMeta: {
+                    focalLength: null,
+                    focalLength35mm: null,
+                    formattedDate: ''
+                }
+            };
+
+            // ==========================================
+            // 3. DOM 要素参照（DOM Refs）
+            // ==========================================
+            const dom = {
+                fileInput: document.getElementById('imageUpload'),
+                dropZone: document.getElementById('dropZone'),
+                previewSection: document.getElementById('previewSection'),
+                canvas: document.getElementById('previewCanvas'),
+                canvasContext: document.getElementById('previewCanvas').getContext('2d'),
+                downloadButton: document.getElementById('downloadBtn'),
+                placeholder: document.getElementById('placeholder'),
+                insertDateButton: document.getElementById('insertDateBtn'),
+                presetWhiteButton: document.getElementById('presetWhiteBtn'),
+                presetBlackButton: document.getElementById('presetBlackBtn'),
+                swapColorsButton: document.getElementById('swapColorsBtn'),
+                aboutButton: document.getElementById('aboutBtn'),
+                messageModal: {
+                    overlay: document.getElementById('messageBox'),
+                    content: document.getElementById('messageBoxContent'),
+                    title: document.getElementById('messageTitle'),
+                    text: document.getElementById('messageText'),
+                    closeButton: document.getElementById('closeMessageBtn')
+                },
+                aboutModal: {
+                    overlay: document.getElementById('aboutModal'),
+                    content: document.getElementById('aboutModalContent'),
+                    closeButton: document.getElementById('closeAboutBtn')
+                }
+            };
+
+            // 焦点距離表示モードを含む全14入力要素を一元管理
+            const formInputElements = {
+                cameraMake: document.getElementById('cameraMake'),
+                cameraModel: document.getElementById('cameraModel'),
+                lens: document.getElementById('lens'),
+                focalLength: document.getElementById('focalLength'),
+                aperture: document.getElementById('aperture'),
+                focalLengthMode: document.getElementById('focalLengthMode'),
+                shutter: document.getElementById('shutter'),
+                iso: document.getElementById('iso'),
+                memo: document.getElementById('memo'),
+                frameColor: document.getElementById('frameColor'),
+                textColor: document.getElementById('textColor'),
+                frameWidth: document.getElementById('frameWidth'),
+                aspectRatio: document.getElementById('aspectRatio'),
+                fontFamily: document.getElementById('fontFamily')
+            };
+
+            // ==========================================
+            // 4. UI コントローラ（UI Controllers）
+            // ==========================================
+            const openModalControllers = [];
+
+            /**
+             * モーダルダイアログの開閉アニメーション・背景クリック・フォーカス制御を共通生成する
+             */
+            function createModalController({ overlay, content, closeButton }) {
+                let openRafId = null;
+                let closeTimeoutId = null;
+                let transitionEndHandler = null;
+                let previousFocusedElement = null;
+
+                function clearPendingAnimations() {
+                    if (openRafId !== null) {
+                        cancelAnimationFrame(openRafId);
+                        openRafId = null;
+                    }
+                    if (closeTimeoutId !== null) {
+                        clearTimeout(closeTimeoutId);
+                        closeTimeoutId = null;
+                    }
+                    if (transitionEndHandler !== null) {
+                        overlay.removeEventListener('transitionend', transitionEndHandler);
+                        transitionEndHandler = null;
+                    }
+                }
+
+                function finalizeClose() {
+                    clearPendingAnimations();
+                    overlay.classList.add('hidden');
+                    overlay.classList.remove('flex');
+
+                    const index = openModalControllers.indexOf(controller);
+                    if (index !== -1) {
+                        openModalControllers.splice(index, 1);
+                    }
+
+                    if (openModalControllers.length === 0 && previousFocusedElement && previousFocusedElement.isConnected) {
+                        previousFocusedElement.focus({ preventScroll: true });
+                    }
+                    previousFocusedElement = null;
+                }
+
+                function isOpen() {
+                    return !overlay.classList.contains('hidden');
+                }
+
+                function open() {
+                    const wasAlreadyOpen = isOpen() && closeTimeoutId === null && transitionEndHandler === null;
+                    clearPendingAnimations();
+
+                    if (!wasAlreadyOpen && document.activeElement instanceof HTMLElement) {
+                        previousFocusedElement = document.activeElement;
+                    }
+
+                    overlay.classList.remove('hidden');
+                    overlay.classList.add('flex');
+
+                    if (!openModalControllers.includes(controller)) {
+                        openModalControllers.push(controller);
+                    }
+
+                    // display変更が描画反映された次フレームでトランジションを開始する
+                    openRafId = requestAnimationFrame(() => {
+                        openRafId = requestAnimationFrame(() => {
+                            openRafId = null;
+                            overlay.classList.remove('opacity-0');
+                            content.classList.remove('scale-95');
+                            if (closeButton) {
+                                closeButton.focus({ preventScroll: true });
+                            }
+                        });
+                    });
+                }
+
+                function close() {
+                    if (!isOpen() && openRafId === null) return;
+                    clearPendingAnimations();
+
+                    overlay.classList.add('opacity-0');
+                    content.classList.add('scale-95');
+
+                    transitionEndHandler = (e) => {
+                        if (e.target === overlay && e.propertyName === 'opacity') {
+                            finalizeClose();
+                        }
+                    };
+                    overlay.addEventListener('transitionend', transitionEndHandler);
+                    closeTimeoutId = setTimeout(finalizeClose, UI_TIMING_CONFIG.modalCloseFallbackMs);
+                }
+
+                if (closeButton) {
+                    closeButton.addEventListener('click', close);
+                }
+                overlay.addEventListener('click', (e) => {
+                    if (e.target === overlay) {
+                        close();
+                    }
+                });
+
+                const controller = { open, close, isOpen };
+                return controller;
+            }
+
+            const messageModalController = createModalController(dom.messageModal);
+            const aboutModalController = createModalController(dom.aboutModal);
+
+            /**
+             * 画面上にメッセージボックス（モーダル）を表示する関数
+             */
+            function showMessage(title, text) {
+                dom.messageModal.title.textContent = title;
+                dom.messageModal.text.textContent = text;
+                messageModalController.open();
+            }
+
+            /**
+             * フレーム背景色と文字色を一括適用して再描画するヘルパー関数
+             */
+            function applyFrameColors(frameHex, textHex) {
+                formInputElements.frameColor.value = frameHex;
+                formInputElements.textColor.value = textHex;
+                scheduleCanvasRedraw();
+            }
+
+            /**
+             * 指定要素をファイルドラッグ＆ドロップ受付領域として設定するヘルパー関数
+             */
+            function setupFileDropTarget(targetElement, highlightClasses) {
+                let dragDepth = 0;
+
+                targetElement.addEventListener('dragenter', (e) => {
+                    e.preventDefault();
+                    dragDepth++;
+                    if (dragDepth === 1) {
+                        targetElement.classList.add(...highlightClasses);
+                    }
+                });
+
+                targetElement.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    if (dragDepth === 0) {
+                        targetElement.classList.add(...highlightClasses);
+                    }
+                });
+
+                targetElement.addEventListener('dragleave', (e) => {
+                    e.preventDefault();
+                    dragDepth = Math.max(0, dragDepth - 1);
+                    if (dragDepth === 0) {
+                        targetElement.classList.remove(...highlightClasses);
+                    }
+                });
+
+                targetElement.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    dragDepth = 0;
+                    targetElement.classList.remove(...highlightClasses);
+                    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                        processUploadedFiles(e.dataTransfer.files);
+                    }
+                });
+            }
+
+            // ==========================================
+            // 5. フォントローダー（Font Loader）
+            // ==========================================
+
+            /**
+             * 指定フォント（および日本語フォールバック）の各ウェイトを確実にロードする関数
+             */
+            async function ensureFontLoaded(fontKey) {
+                if (appState.loadedFontKeys.has(fontKey)) return;
+
+                const preset = FONT_PRESETS[fontKey] || FONT_PRESETS['noto-sans'];
+                const familiesToLoad = [{ name: preset.primaryFamily, jpSample: preset.needsJapaneseSample }];
+                if (preset.primaryFamily !== 'Noto Sans JP') {
+                    familiesToLoad.push({ name: 'Noto Sans JP', jpSample: true });
+                }
+
+                try {
+                    const loadPromises = [];
+                    for (const family of familiesToLoad) {
+                        for (const weight of FONT_WEIGHTS) {
+                            loadPromises.push(document.fonts.load(`${weight} 16px "${family.name}"`));
+                            if (family.jpSample) {
+                                loadPromises.push(
+                                    document.fonts.load(`${weight} 16px "${family.name}"`, JAPANESE_FONT_SAMPLE_TEXT)
+                                );
+                            }
+                        }
+                    }
+                    await Promise.all(loadPromises);
+                    await document.fonts.ready;
+                    appState.loadedFontKeys.add(fontKey);
+                } catch (e) {
+                    console.warn(`フォント(${preset.primaryFamily})のロード待機エラー:`, e);
+                }
+            }
+
+            /**
+             * 起動時のフォント初期化処理
+             */
+            async function initFonts() {
+                await ensureFontLoaded(formInputElements.fontFamily.value);
+                console.log('Fonts loaded successfully.');
+            }
+
+            // ==========================================
+            // 6. Exif 純粋パーサー・フォーム同期・画像読込
+            // ==========================================
+
+            /**
+             * メーカー名から法人格表記を除去し、機種名との重複を整理する純粋関数
+             */
+            function normalizeCameraMakeAndModel(rawMake, rawModel) {
+                const trimmedMake = String(rawMake || '').trim();
+                const trimmedModel = String(rawModel || '').trim();
+
+                let cameraMakeText = trimmedMake
+                    .replace(CORPORATE_SUFFIX_REGEX, '')
+                    .replace(/[,\.\s]+$/, '')
+                    .trim();
+                if (!cameraMakeText) cameraMakeText = trimmedMake;
+
+                let cameraModelText = trimmedModel;
+                if (cameraModelText && (cameraMakeText || trimmedMake)) {
+                    const candidateMakes = [trimmedMake, cameraMakeText];
+                    const primaryWord = cameraMakeText.split(/\s+/)[0];
+                    if (primaryWord) candidateMakes.push(primaryWord);
+
+                    const uniqueCandidates = [...new Set(candidateMakes.filter(Boolean))]
+                        .sort((a, b) => b.length - a.length);
+
+                    for (const prefix of uniqueCandidates) {
+                        const lowerModel = cameraModelText.toLowerCase();
+                        const lowerPrefix = prefix.toLowerCase();
+                        if (lowerModel.startsWith(lowerPrefix)) {
+                            const nextChar = cameraModelText.charAt(prefix.length);
+                            if (!nextChar || /[\s\-_]/.test(nextChar)) {
+                                const stripped = cameraModelText
+                                    .substring(prefix.length)
+                                    .replace(/^[\s\-_]+/, '')
+                                    .trim();
+                                if (stripped) {
+                                    cameraModelText = stripped;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                return {
+                    make: cameraMakeText,
+                    model: cameraModelText
+                };
+            }
+
+            /**
+             * Exifオブジェクトからレンズ名を抽出する純粋関数（標準タグ＋フォールバック探索）
+             */
+            function extractLensName(exif) {
+                if (!exif) return '';
+                const directLens = exif.LensModel || exif.Lens || '';
+                if (directLens) return String(directLens).trim();
+
+                const foundLensKey = Object.keys(exif).find(
+                    (key) => key.toLowerCase().includes('lens') &&
+                        typeof exif[key] === 'string' &&
+                        exif[key].trim() !== ''
+                );
+                return foundLensKey ? exif[foundLensKey].trim() : '';
+            }
+
+            /**
+             * F値数値を表示用文字列へ整形する純粋関数（10未満整数は .0 を補完）
+             */
+            function formatAperture(fNumber) {
+                if (!fNumber) return '';
+                const fNum = Number(fNumber);
+                if (!Number.isFinite(fNum) || fNum <= 0) return '';
+                if (fNum < 10 && Number.isInteger(fNum)) {
+                    return `f/${fNum.toFixed(1)}`;
+                }
+                return `f/${fNum}`;
+            }
+
+            /**
+             * 露光時間（秒）をカメラの一般的なシャッタースピード表記へ整形する純粋関数
+             */
+            function formatShutterSpeed(exposureTime) {
+                const exp = Number(exposureTime);
+                if (!Number.isFinite(exp) || exp <= 0) return '';
+
+                if (exp >= 1) {
+                    const rounded = Math.round(exp * 10) / 10;
+                    return `${rounded}s`;
+                }
+
+                // 0.3秒以上1秒未満は、1/3秒等の循環小数を除き小数秒表記（例: 0.4s, 0.8s）を優先する
+                if (exp >= 0.3 && Math.abs((exp * 10) - Math.round(exp * 10)) < 0.01) {
+                    const rounded = Math.round(exp * 10) / 10;
+                    return `${rounded}s`;
+                }
+
+                return `1/${Math.round(1 / exp)}s`;
+            }
+
+            /**
+             * 焦点距離数値を見やすい mm 表記へ整形する純粋関数
+             */
+            function formatFocalValue(value, preserveDecimals) {
+                const num = Number(value);
+                if (!Number.isFinite(num) || num <= 0) return '';
+                if (preserveDecimals && num < 10 && !Number.isInteger(num)) {
+                    const rounded = Math.round(num * 100) / 100;
+                    return `${rounded}mm`;
+                }
+                return `${Math.round(num)}mm`;
+            }
+
+            /**
+             * 選択中の表示モードに応じて焦点距離文字列を生成する純粋関数
+             */
+            function formatFocalLength(meta, mode) {
+                const actualStr = meta.focalLength !== null ? formatFocalValue(meta.focalLength, true) : '';
+                const eq35Str = meta.focalLength35mm !== null ? `${Math.round(meta.focalLength35mm)}mm` : '';
+
+                if (mode === 'actual') {
+                    return actualStr || eq35Str;
+                }
+                if (mode === '35mm') {
+                    return eq35Str || actualStr;
+                }
+                if (mode === 'both') {
+                    if (actualStr && eq35Str && actualStr !== eq35Str) {
+                        return `${actualStr}(35mm換算:${eq35Str})`;
+                    }
+                    return actualStr || eq35Str;
+                }
+
+                // 自動（標準）：実焦点距離と35mm換算の両方が取得できた場合は7mm未満で35mm換算、7mm以上で実焦点距離を適用
+                if (meta.focalLength !== null && meta.focalLength35mm !== null) {
+                    return meta.focalLength < FOCAL_LENGTH_AUTO_THRESHOLD_MM ? eq35Str : actualStr;
+                }
+                return actualStr || eq35Str;
+            }
+
+            /**
+             * Exifの撮影日時を YYYY.MM.DD 形式へ整形する純粋関数
+             */
+            function formatExifDate(dateValue) {
+                if (!dateValue) return '';
+                if (dateValue instanceof Date && !Number.isNaN(dateValue.getTime())) {
+                    const year = dateValue.getFullYear();
+                    const month = String(dateValue.getMonth() + 1).padStart(2, '0');
+                    const day = String(dateValue.getDate()).padStart(2, '0');
+                    return `${year}.${month}.${day}`;
+                }
+                if (typeof dateValue === 'string') {
+                    const match = dateValue.trim().match(/^(\d{4})[:\-\/](\d{1,2})[:\-\/](\d{1,2})/);
+                    if (match) {
+                        const year = match[1];
+                        const month = match[2].padStart(2, '0');
+                        const day = match[3].padStart(2, '0');
+                        return `${year}.${month}.${day}`;
+                    }
+                }
+                return '';
+            }
+
+            /**
+             * exifr 解析結果からメタデータとフォーム表示用フィールド群を生成する純粋関数
+             */
+            function parseExifMetadata(exif, focalLengthMode) {
+                const { make: cameraMake, model: cameraModel } = normalizeCameraMakeAndModel(exif.Make, exif.Model);
+                const lens = extractLensName(exif);
+
+                const focalValue = exif.FocalLength !== undefined && exif.FocalLength !== null ? Number(exif.FocalLength) : null;
+                const focal35Raw = exif.FocalLengthIn35mmFormat ?? exif.FocalLengthIn35mmFilm;
+                const focal35Value = focal35Raw !== undefined && focal35Raw !== null ? Number(focal35Raw) : null;
+
+                const meta = {
+                    focalLength: (focalValue !== null && Number.isFinite(focalValue) && focalValue > 0) ? focalValue : null,
+                    focalLength35mm: (focal35Value !== null && Number.isFinite(focal35Value) && focal35Value > 0) ? focal35Value : null,
+                    formattedDate: formatExifDate(exif.DateTimeOriginal || exif.CreateDate || exif.ModifyDate)
+                };
+
+                const focalLength = formatFocalLength(meta, focalLengthMode);
+                const aperture = formatAperture(exif.FNumber);
+                const shutter = formatShutterSpeed(exif.ExposureTime);
+                const isoSpeed = exif.ISO || exif.ISOSpeedRatings;
+                const iso = isoSpeed ? String(isoSpeed) : '';
+
+                return {
+                    meta,
+                    fields: {
+                        cameraMake,
+                        cameraModel,
+                        lens,
+                        focalLength,
+                        aperture,
+                        shutter,
+                        iso
+                    }
+                };
+            }
+
+            /**
+             * Exif由来の状態と入力欄（手入力の備考欄を除く）を設定駆動でリセットする
+             */
+            function resetExifFormFields() {
+                appState.extractedExifMeta = { focalLength: null, focalLength35mm: null, formattedDate: '' };
+                dom.insertDateButton.disabled = true;
+                for (const key of EXIF_RESET_FORM_KEYS) {
+                    formInputElements[key].value = '';
+                }
+            }
+
+            /**
+             * パース済みExifデータを状態とフォーム入力欄へ反映する
+             */
+            function applyMetadataToForm(parsed) {
+                appState.extractedExifMeta = parsed.meta;
+                dom.insertDateButton.disabled = !parsed.meta.formattedDate;
+
+                for (const key of EXIF_RESET_FORM_KEYS) {
+                    const value = parsed.fields[key];
+                    if (value) {
+                        formInputElements[key].value = value;
+                    }
+                }
+            }
+
+            /**
+             * 画像ファイルからExif情報を抽出し、フォームに入力する関数
+             */
+            async function extractAndSetExifData(file, requestId) {
+                try {
+                    const exif = await exifr.parse(file, { tiff: true, exif: true, makernote: true });
+                    if ((requestId !== undefined && requestId !== appState.latestUploadRequestId) || !exif) return;
+
+                    const parsed = parseExifMetadata(exif, formInputElements.focalLengthMode.value);
+                    applyMetadataToForm(parsed);
+                } catch (error) {
+                    console.error('Exif情報の読み取りに失敗しました:', error);
+                }
+            }
+
+            /**
+             * 従来のFileReaderを使って画像を読み込む関数（フォールバック用）
+             */
+            function loadImageViaFileReader(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const img = new Image();
+                        img.onload = () => resolve(img);
+                        img.onerror = (err) => reject(err);
+                        img.src = event.target.result;
+                    };
+                    reader.onerror = (err) => reject(err);
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            /**
+             * 画像ファイルをデコードして描画可能な画像オブジェクトを返す関数
+             * トリミング画像の端が伸びる（スミア）問題を防ぐため createImageBitmap を優先使用
+             */
+            async function loadImageFromFile(file) {
+                if (window.createImageBitmap) {
+                    try {
+                        return await createImageBitmap(file);
+                    } catch (e) {
+                        console.warn('createImageBitmapに失敗したため、FileReaderにフォールバックします:', e);
+                    }
+                }
+                return await loadImageViaFileReader(file);
+            }
+
+            /**
+             * アップロードされたファイルを受け取り、画像処理の準備を行う関数
+             */
+            async function processUploadedFiles(files) {
+                const file = files && files[0];
+                // 同じ画像ファイルを連続して再選択してもchangeイベントが発火するようクリア
+                dom.fileInput.value = '';
+
+                if (!file) return;
+                if (!file.type.startsWith('image/')) {
+                    showMessage('無効なファイル', '画像ファイル（JPEG, PNGなど）をアップロードしてください。');
+                    return;
+                }
+
+                // 新しい読み込みリクエストIDを発行し、古い読み込みの描画競合を防止する
+                const requestId = ++appState.latestUploadRequestId;
+                if (appState.redrawAnimationFrameId !== null) {
+                    cancelAnimationFrame(appState.redrawAnimationFrameId);
+                    appState.redrawAnimationFrameId = null;
+                }
+                if (appState.loadedImageObject && typeof appState.loadedImageObject.close === 'function') {
+                    appState.loadedImageObject.close();
+                }
+                appState.loadedImageObject = null;
+                dom.downloadButton.disabled = true;
+
+                // 元のファイル名を拡張子なしで保存しておく（ダウンロードファイル名用）
+                const lastDotIndex = file.name.lastIndexOf('.');
+                appState.sourceImageFileName = lastDotIndex !== -1 ? file.name.substring(0, lastDotIndex) : file.name;
+
+                // 2枚目以降の画像を読み込んだときのために、手入力の備考欄以外をリセットする
+                resetExifFormFields();
+
+                try {
+                    const [loadedImg] = await Promise.all([
+                        loadImageFromFile(file),
+                        extractAndSetExifData(file, requestId),
+                        ensureFontLoaded(formInputElements.fontFamily.value)
+                    ]);
+
+                    // 待機中に別のファイルがアップロードされていた場合は破棄する
+                    if (requestId !== appState.latestUploadRequestId) {
+                        if (loadedImg && typeof loadedImg.close === 'function') {
+                            loadedImg.close();
+                        }
+                        return;
+                    }
+
+                    appState.loadedImageObject = loadedImg;
+
+                    // プレビュー領域の見た目を切り替える（プレースホルダーを隠し、キャンバスを表示）
+                    dom.placeholder.classList.add('hidden');
+                    dom.canvas.classList.remove('hidden');
+                    setTimeout(() => {
+                        if (requestId === appState.latestUploadRequestId) {
+                            dom.canvas.classList.remove('opacity-0');
+                        }
+                    }, UI_TIMING_CONFIG.previewFadeInDelayMs);
+                    dom.downloadButton.disabled = false;
+
+                    drawImageWithFrameAndText();
+                } catch (error) {
+                    if (requestId === appState.latestUploadRequestId) {
+                        console.error('画像の読み込みに失敗しました:', error);
+                        dom.canvas.classList.add('hidden', 'opacity-0');
+                        dom.placeholder.classList.remove('hidden');
+                        showMessage('読み込みエラー', '画像を読み込めませんでした。別の画像ファイルでお試しください。');
+                    }
+                }
+            }
+
+            // ==========================================
+            // 7. Canvas レイアウト・描画（Canvas Layout / Renderer）
+            // ==========================================
+
+            /**
+             * 現在のフォーム入力値を描画用設定オブジェクトとして抽出する
+             */
+            function getRenderSettings() {
+                return {
+                    cameraMake: formInputElements.cameraMake.value.trim(),
+                    cameraModel: formInputElements.cameraModel.value.trim(),
+                    lens: formInputElements.lens.value.trim(),
+                    focalLength: formInputElements.focalLength.value.trim(),
+                    aperture: formInputElements.aperture.value.trim(),
+                    shutter: formInputElements.shutter.value.trim(),
+                    iso: formInputElements.iso.value.trim(),
+                    memo: formInputElements.memo.value.trim(),
+                    frameColor: formInputElements.frameColor.value,
+                    textColor: formInputElements.textColor.value,
+                    frameWidth: formInputElements.frameWidth.value,
+                    aspectRatio: formInputElements.aspectRatio.value,
+                    fontFamily: formInputElements.fontFamily.value
+                };
+            }
+
+            /**
+             * フレーム設定（余白サイズ・アスペクト比・備考有無）からキャンバスサイズと配置座標を算出する関数
+             */
+            function calculateFrameLayout(imgWidth, imgHeight, frameWidthKey, aspectRatioKey, hasMemo) {
+                const longestEdge = Math.max(imgWidth, imgHeight);
+                const sideRatio = FRAME_WIDTH_RATIOS[frameWidthKey] ?? FRAME_WIDTH_RATIOS.normal;
+                const borderSide = Math.round(longestEdge * sideRatio);
+
+                const standardSide = Math.round(longestEdge * FRAME_WIDTH_RATIOS.normal);
+                const extraBorderForWide = Math.max(0, borderSide - standardSide);
+                const baseTextBand = Math.round(longestEdge * LAYOUT_CONFIG.baseTextBandRatio);
+                const memoExpansion = hasMemo ? Math.round(longestEdge * LAYOUT_CONFIG.memoExpansionRatio) : 0;
+                const borderBottom = baseTextBand + memoExpansion + extraBorderForWide;
+
+                const minWidth = imgWidth + (borderSide * 2);
+                const minHeight = imgHeight + borderSide + borderBottom;
+
+                const targetRatio = ASPECT_RATIO_VALUES[aspectRatioKey] ?? null;
+                let canvasWidth = minWidth;
+                let canvasHeight = minHeight;
+
+                if (targetRatio !== null) {
+                    if ((minWidth / minHeight) < targetRatio) {
+                        canvasHeight = minHeight;
+                        canvasWidth = Math.round(minHeight * targetRatio);
+                    } else {
+                        canvasWidth = minWidth;
+                        canvasHeight = Math.round(minWidth / targetRatio);
+                    }
+                }
+
+                const extraX = Math.max(0, canvasWidth - minWidth);
+                const extraY = Math.max(0, canvasHeight - minHeight);
+                const imgOffsetX = borderSide + Math.round(extraX / 2);
+                const blockTopY = Math.round(extraY / 2);
+                const imgOffsetY = blockTopY + borderSide;
+                const textAreaTop = imgOffsetY + imgHeight;
+
+                let leftMargin;
+                let rightMargin;
+                if (extraX > 0) {
+                    // アスペクト比固定で横余白が拡張された場合は写真の左右端に揃える
+                    leftMargin = imgOffsetX;
+                    rightMargin = imgOffsetX + imgWidth;
+                } else {
+                    const textMargin = Math.max(
+                        borderSide * LAYOUT_CONFIG.textMarginBorderMultiplier,
+                        canvasWidth * LAYOUT_CONFIG.textMarginCanvasRatio
+                    );
+                    leftMargin = textMargin;
+                    rightMargin = canvasWidth - textMargin;
+                }
+
+                return {
+                    canvasWidth,
+                    canvasHeight,
+                    borderSide,
+                    borderBottom,
+                    baseTextBand,
+                    imgOffsetX,
+                    imgOffsetY,
+                    textAreaTop,
+                    leftMargin,
+                    rightMargin
+                };
+            }
+
+            /**
+             * Canvasで使用するフォント指定文字列を指定フォントキーから生成する純粋関数
+             */
+            function buildCanvasFont(fontKey, weight, fontSize) {
+                const preset = FONT_PRESETS[fontKey] || FONT_PRESETS['noto-sans'];
+                return `${weight} ${fontSize}px ${preset.canvasFamily}`;
+            }
+
+            /**
+             * 指定フォントでテキストを描画した際の横幅を計測するヘルパー関数
+             */
+            function measureCanvasTextWidth(ctx, text, fontKey, weight, fontSize) {
+                if (!text) return 0;
+                ctx.font = buildCanvasFont(fontKey, weight, fontSize);
+                return ctx.measureText(text).width;
+            }
+
+            /**
+             * フレーム下部にカメラ情報や備考テキストを描画する関数（DOM非依存）
+             */
+            function drawExifTextOnCanvas(ctx, layout, settings) {
+                ctx.fillStyle = settings.textColor;
+                ctx.textBaseline = 'middle';
+
+                const initialBaseFontSize = layout.baseTextBand * TEXT_RENDER_CONFIG.baseFontBandRatio;
+                let baseFontSize = initialBaseFontSize;
+                const yCenter = layout.textAreaTop + (layout.baseTextBand / 2);
+
+                const camera = [settings.cameraMake, settings.cameraModel].filter(Boolean).join(' ');
+                const lens = settings.lens;
+                const iso = settings.iso ? `ISO ${settings.iso}` : '';
+                const settingsText = [settings.focalLength, settings.aperture, settings.shutter, iso]
+                    .filter(Boolean)
+                    .join(TEXT_RENDER_CONFIG.settingsSeparator);
+
+                const { leftMargin, rightMargin } = layout;
+                const availableWidth = rightMargin - leftMargin;
+                const subFontRatio = TEXT_RENDER_CONFIG.subFontRatio;
+                const minCenterGapRatio = TEXT_RENDER_CONFIG.minCenterGapRatio;
+
+                // 左右のテキスト幅を計測し、利用可能幅を超える場合はフォントサイズを自動縮小
+                const cameraWidth = measureCanvasTextWidth(ctx, camera, settings.fontFamily, 'bold', baseFontSize);
+                const lensWidth = measureCanvasTextWidth(ctx, lens, settings.fontFamily, '500', baseFontSize * subFontRatio);
+                const settingsWidth = measureCanvasTextWidth(ctx, settingsText, settings.fontFamily, '500', baseFontSize * subFontRatio);
+
+                const leftMaxWidth = Math.max(cameraWidth, lensWidth);
+                const minCenterGap = (leftMaxWidth > 0 && settingsWidth > 0) ? (baseFontSize * minCenterGapRatio) : 0;
+                const totalRequiredWidth = leftMaxWidth + settingsWidth + minCenterGap;
+
+                if (totalRequiredWidth > availableWidth && totalRequiredWidth > 0) {
+                    baseFontSize = baseFontSize * (availableWidth / totalRequiredWidth);
+                }
+
+                // 左側のテキスト描画 (カメラ・レンズ)
+                const hasBothCameraAndLens = Boolean(camera && lens);
+                let currentLeftY = hasBothCameraAndLens
+                    ? yCenter - (baseFontSize * TEXT_RENDER_CONFIG.twoLineOffsetRatio)
+                    : yCenter;
+
+                if (camera) {
+                    ctx.font = buildCanvasFont(settings.fontFamily, 'bold', baseFontSize);
+                    ctx.textAlign = 'left';
+                    ctx.fillText(camera, leftMargin, currentLeftY);
+                    if (hasBothCameraAndLens) {
+                        currentLeftY += baseFontSize * TEXT_RENDER_CONFIG.twoLineSpacingRatio;
+                    }
+                }
+
+                if (lens) {
+                    ctx.font = buildCanvasFont(settings.fontFamily, '500', baseFontSize * subFontRatio);
+                    ctx.textAlign = 'left';
+                    ctx.fillText(lens, leftMargin, currentLeftY);
+                }
+
+                // 右側のテキスト描画 (撮影設定)
+                if (settingsText) {
+                    ctx.font = buildCanvasFont(settings.fontFamily, '500', baseFontSize * subFontRatio);
+                    ctx.textAlign = 'right';
+                    ctx.fillText(settingsText, rightMargin, yCenter);
+                }
+
+                // 備考テキストの描画 (自由入力)
+                if (settings.memo) {
+                    let memoFontSize = initialBaseFontSize * TEXT_RENDER_CONFIG.memoFontRatio;
+                    const memoWidth = measureCanvasTextWidth(ctx, settings.memo, settings.fontFamily, '500', memoFontSize);
+                    if (memoWidth > availableWidth && memoWidth > 0) {
+                        memoFontSize = memoFontSize * (availableWidth / memoWidth);
+                    }
+
+                    ctx.font = buildCanvasFont(settings.fontFamily, '500', memoFontSize);
+                    ctx.textAlign = 'center';
+                    ctx.globalAlpha = TEXT_RENDER_CONFIG.memoAlpha;
+
+                    const memoX = (leftMargin + rightMargin) / 2;
+                    const memoY = layout.textAreaTop + (layout.borderBottom * TEXT_RENDER_CONFIG.memoYRatio);
+                    ctx.fillText(settings.memo, memoX, memoY);
+
+                    ctx.globalAlpha = 1.0;
+                }
+            }
+
+            /**
+             * キャンバスに画像本体と余白フレーム、テキストを描画するメイン関数
+             */
+            function drawImageWithFrameAndText(image = appState.loadedImageObject, settings = getRenderSettings()) {
+                if (!image) return;
+
+                const imgWidth = Math.round(image.naturalWidth || image.width);
+                const imgHeight = Math.round(image.naturalHeight || image.height);
+                const layout = calculateFrameLayout(
+                    imgWidth,
+                    imgHeight,
+                    settings.frameWidth,
+                    settings.aspectRatio,
+                    Boolean(settings.memo)
+                );
+
+                // 同サイズ時は再代入を避けてCanvasバッファの再確保を抑止
+                if (dom.canvas.width !== layout.canvasWidth) dom.canvas.width = layout.canvasWidth;
+                if (dom.canvas.height !== layout.canvasHeight) dom.canvas.height = layout.canvasHeight;
+
+                const ctx = dom.canvasContext;
+                ctx.fillStyle = settings.frameColor;
+                ctx.fillRect(0, 0, layout.canvasWidth, layout.canvasHeight);
+
+                ctx.drawImage(image, layout.imgOffsetX, layout.imgOffsetY, imgWidth, imgHeight);
+                drawExifTextOnCanvas(ctx, layout, settings);
+            }
+
+            /**
+             * フォーム入力時の連続した再描画を requestAnimationFrame で1フレーム1回にまとめる関数
+             */
+            function scheduleCanvasRedraw() {
+                if (!appState.loadedImageObject || appState.redrawAnimationFrameId !== null) return;
+                appState.redrawAnimationFrameId = requestAnimationFrame(() => {
+                    appState.redrawAnimationFrameId = null;
+                    if (appState.loadedImageObject) {
+                        drawImageWithFrameAndText();
+                    }
+                });
+            }
+
+            // ==========================================
+            // 8. 画像書き出し・イベント配線・初期化（Exporter & Init）
+            // ==========================================
+
+            /**
+             * 指定されたURLを使ってファイルダウンロードを実行するヘルパー関数
+             */
+            function triggerImageDownload(url) {
+                const link = document.createElement('a');
+                link.download = `${appState.sourceImageFileName}${EXPORT_CONFIG.filenameSuffix}`;
+                link.href = url;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+
+            /**
+             * canvas.toBlob を Promise でラップするヘルパー関数
+             */
+            function canvasToBlob(canvas, mimeType, quality) {
+                return new Promise((resolve) => {
+                    canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+                });
+            }
+
+            /**
+             * キャンバスに描画された完成画像をダウンロードする関数（非同期例外を含め単一try/catchで補足）
+             */
+            async function downloadFramedImage() {
+                if (!appState.loadedImageObject) return;
+
+                // 未反映の再描画予約がある場合は即座に描画を確定させる
+                if (appState.redrawAnimationFrameId !== null) {
+                    cancelAnimationFrame(appState.redrawAnimationFrameId);
+                    appState.redrawAnimationFrameId = null;
+                    drawImageWithFrameAndText();
+                }
+
+                try {
+                    if (typeof dom.canvas.toBlob === 'function') {
+                        const blob = await canvasToBlob(
+                            dom.canvas,
+                            EXPORT_CONFIG.mimeType,
+                            EXPORT_CONFIG.jpegQuality
+                        );
+                        if (blob) {
+                            const blobUrl = URL.createObjectURL(blob);
+                            triggerImageDownload(blobUrl);
+                            setTimeout(() => URL.revokeObjectURL(blobUrl), EXPORT_CONFIG.revokeUrlDelayMs);
+                            return;
+                        }
+                    }
+
+                    // toBlob非対応またはBlob生成がnullを返した場合はDataURL方式へフォールバック
+                    const dataURL = dom.canvas.toDataURL(EXPORT_CONFIG.mimeType, EXPORT_CONFIG.jpegQuality);
+                    triggerImageDownload(dataURL);
+                } catch (err) {
+                    console.error('画像ダウンロードエラー:', err);
+                    showMessage(
+                        'ダウンロードエラー',
+                        '画像をダウンロードできませんでした。画像が大きすぎるか、ブラウザのセキュリティ制限による可能性があります。'
+                    );
+                }
+            }
+
+            /**
+             * UIイベントの登録を行う初期化ヘルパー
+             */
+            function bindEvents() {
+                // ファイル選択・ドラッグ＆ドロップ設定
+                dom.fileInput.addEventListener('change', (e) => processUploadedFiles(e.target.files));
+                window.addEventListener('dragover', (e) => e.preventDefault());
+                window.addEventListener('drop', (e) => e.preventDefault());
+                setupFileDropTarget(dom.dropZone, ['bg-gray-100', 'border-indigo-400']);
+                setupFileDropTarget(dom.previewSection, ['ring-4', 'ring-inset', 'ring-indigo-400']);
+
+                // テキスト入力・カラーピッカーは input イベントで即時再描画
+                for (const key of TEXT_INPUT_REDRAW_KEYS) {
+                    formInputElements[key].addEventListener('input', scheduleCanvasRedraw);
+                }
+                for (const key of COLOR_INPUT_REDRAW_KEYS) {
+                    formInputElements[key].addEventListener('input', scheduleCanvasRedraw);
+                }
+
+                // セレクト要素は change イベントで再描画（フォント変更時はロード待機を挟む）
+                for (const key of SELECT_REDRAW_KEYS) {
+                    const selectElement = formInputElements[key];
+                    if (key === 'fontFamily') {
+                        selectElement.addEventListener('change', async () => {
+                            const selectedFontKey = selectElement.value;
+                            await ensureFontLoaded(selectedFontKey);
+                            if (formInputElements.fontFamily.value !== selectedFontKey) return;
+                            scheduleCanvasRedraw();
+                        });
+                    } else {
+                        selectElement.addEventListener('change', scheduleCanvasRedraw);
+                    }
+                }
+
+                // 焦点距離の表示形式切り替え時の再反映
+                formInputElements.focalLengthMode.addEventListener('change', () => {
+                    if (appState.extractedExifMeta.focalLength !== null || appState.extractedExifMeta.focalLength35mm !== null) {
+                        formInputElements.focalLength.value = formatFocalLength(
+                            appState.extractedExifMeta,
+                            formInputElements.focalLengthMode.value
+                        );
+                        scheduleCanvasRedraw();
+                    }
+                });
+
+                // 撮影日時の備考欄ワンクリック挿入
+                dom.insertDateButton.addEventListener('click', () => {
+                    const dateStr = appState.extractedExifMeta.formattedDate;
+                    if (!dateStr) return;
+
+                    const currentMemo = formInputElements.memo.value.trim();
+                    if (currentMemo.includes(dateStr)) return;
+
+                    formInputElements.memo.value = currentMemo ? `${currentMemo} ${dateStr}` : dateStr;
+                    scheduleCanvasRedraw();
+                });
+
+                // フレーム配色のプリセットおよびワンタップ反転ボタン
+                dom.presetWhiteButton.addEventListener('click', () => {
+                    applyFrameColors(COLOR_PRESETS.white.frame, COLOR_PRESETS.white.text);
+                });
+                dom.presetBlackButton.addEventListener('click', () => {
+                    applyFrameColors(COLOR_PRESETS.black.frame, COLOR_PRESETS.black.text);
+                });
+                dom.swapColorsButton.addEventListener('click', () => {
+                    applyFrameColors(formInputElements.textColor.value, formInputElements.frameColor.value);
+                });
+
+                // モーダルオープン・Escapeキークローズ
+                dom.aboutButton.addEventListener('click', () => aboutModalController.open());
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && openModalControllers.length > 0) {
+                        openModalControllers[openModalControllers.length - 1].close();
+                    }
+                });
+
+                // ダウンロードボタン
+                dom.downloadButton.addEventListener('click', downloadFramedImage);
+            }
+
+            /**
+             * アプリケーションの初期化エントリーポイント
+             */
+            function initApp() {
+                formInputElements.frameColor.value = COLOR_PRESETS.white.frame;
+                formInputElements.textColor.value = COLOR_PRESETS.white.text;
+                bindEvents();
+                initFonts().then(() => {
+                    if (appState.loadedImageObject) {
+                        drawImageWithFrameAndText();
+                    }
+                });
+            }
+
+            initApp();
+        })();
+    </script>
+</body>
+</html>
